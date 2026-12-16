@@ -10,7 +10,8 @@ class Socket {
     private:
     int skt;
     bool closed;
-    int stream_status;
+    bool peer_send_stream_closed;
+    bool peer_recv_stream_closed;
 
     /*
      * Construye el socket pasándole directamente el file descriptor.
@@ -109,7 +110,7 @@ Socket& operator=(Socket&&);
  * menos bytes sin embargo.
  *
  * Si el socket detecto que la conexión fue cerrada, el metodo
- * `is_stream_send_closed` o `is_stream_recv_closed` (segun corresponda)
+ * `is_peer_stream_send_closed` o `is_peer_stream_recv_closed` (segun corresponda)
  * retornaran `true`, de otro modo sera `false`.
  *
  * Retorna 0 si se cerro el socket,
@@ -141,7 +142,7 @@ int recvsome(
  * Si en cambio ningún byte se pudo enviar/recibir, se retorna 0.
  *
  * En ambos casos, donde el socket se cerró,
- * `is_stream_send_closed` o `is_stream_recv_closed` (segun corresponda)
+ * `is_peer_stream_send_closed` o `is_peer_stream_recv_closed` (segun corresponda)
  * retornara `true`.
  *
  * En caso de éxito se retorna la misma cantidad de bytes pedidos
@@ -173,11 +174,20 @@ void shutdown(int how);
 
 /*
  * Determina si el stream de envio (send) o de recepción (recv)
- * están cerrado (sea por que se hizo un shutdown o por que el
- * otro endpoint hizo un shutdown).
+ * están cerrados. Retornan `true` si un `sendsome`/`sendall` previo
+ * falló porque el stream se cerró (EPIPE) o si un `recvsome`/`recvall`
+ * previo recibió el fin del stream (`recv` retornó 0).
+ *
+ * Normalmente esto pasa por que el otro endpoint hizo un shutdown
+ * o cerró la conexión, pero también pasa si nosotros mismos
+ * hicimos un `shutdown` y luego intentamos enviar/recibir.
+ *
+ * `is_peer_stream_send_closed` debe llamarse desde el mismo hilo que envía
+ * y `is_peer_stream_recv_closed` desde el mismo hilo que recibe.
+ * Llamarlas desde otro hilo es una race condition.
  * */
-bool is_stream_send_closed() const;
-bool is_stream_recv_closed() const;
+bool is_peer_stream_send_closed() const;
+bool is_peer_stream_recv_closed() const;
 
 /*
  * Cierra el socket. El cierre no implica un `shutdown`

@@ -15,11 +15,6 @@
 
 #include <stdexcept>
 
-#define STREAM_SEND_CLOSED 0x01
-#define STREAM_RECV_CLOSED 0x02
-#define STREAM_BOTH_CLOSED 0x03
-#define STREAM_BOTH_OPEN 0x00
-
 Socket::Socket(
         const char *hostname,
         const char *servname) {
@@ -28,7 +23,8 @@ Socket::Socket(
     int s = -1;
     int skt = -1;
     this->closed = true;
-    this->stream_status = STREAM_BOTH_CLOSED;
+    this->peer_recv_stream_closed = true;
+    this->peer_send_stream_closed = true;
 
     /*
      * Por cada dirección obtenida tenemos que ver cual es realmente funcional.
@@ -72,7 +68,8 @@ Socket::Socket(
          * Conexión exitosa!
          * */
         this->closed = false;
-        this->stream_status = STREAM_BOTH_OPEN;
+        this->peer_recv_stream_closed = false;
+        this->peer_send_stream_closed = false;
         this->skt = skt;
         return;
     }
@@ -107,7 +104,8 @@ Socket::Socket(const char *servname) {
     int s = -1;
     int skt = -1;
     this->closed = true;
-    this->stream_status = STREAM_BOTH_CLOSED;
+    this->peer_recv_stream_closed = true;
+    this->peer_send_stream_closed = true;
     while (resolver.has_next()) {
         struct addrinfo *addr = resolver.next();
 
@@ -186,7 +184,8 @@ Socket::Socket(const char *servname) {
          * Setup exitoso!
          * */
         this->closed = false;
-        this->stream_status = STREAM_BOTH_OPEN;
+        this->peer_recv_stream_closed = false;
+        this->peer_send_stream_closed = false;
         this->skt = skt;
         return;
     }
@@ -206,7 +205,8 @@ Socket::Socket(Socket&& other) {
     /* Nos copiamos del otro socket... */
     this->skt = other.skt;
     this->closed = other.closed;
-    this->stream_status = other.stream_status;
+    this->peer_recv_stream_closed = other.peer_recv_stream_closed;
+    this->peer_send_stream_closed = other.peer_send_stream_closed;
 
     /* ...pero luego le sacamos al otro socket
      * el ownership del recurso.
@@ -221,7 +221,8 @@ Socket::Socket(Socket&& other) {
      * */
     other.skt = -1;
     other.closed = true;
-    other.stream_status = STREAM_BOTH_CLOSED;
+    other.peer_recv_stream_closed = true;
+    other.peer_send_stream_closed = true;
 }
 
 Socket& Socket::operator=(Socket&& other) {
@@ -245,10 +246,12 @@ Socket& Socket::operator=(Socket&& other) {
     /* Ahora hacemos los mismos pasos que en el move constructor */
     this->skt = other.skt;
     this->closed = other.closed;
-    this->stream_status = other.stream_status;
+    this->peer_recv_stream_closed = other.peer_recv_stream_closed;
+    this->peer_send_stream_closed = other.peer_send_stream_closed;
     other.skt = -1;
     other.closed = true;
-    other.stream_status = STREAM_BOTH_CLOSED;
+    other.peer_recv_stream_closed = true;
+    other.peer_send_stream_closed = true;
 
     return *this;
 }
@@ -266,7 +269,7 @@ int Socket::recvsome(
          * que la conexión se cierra" en cuyo caso el cierre del socket
          * no es un error sino algo esperado.
          * */
-        stream_status |= STREAM_RECV_CLOSED;
+        peer_recv_stream_closed = true;
         return 0;
     } else if (s == -1) {
         /*
@@ -313,7 +316,7 @@ int Socket::sendsome(
             /*
              * Puede o no ser un error (véase el comentario en `Socket::recvsome`)
              * */
-            stream_status |= STREAM_SEND_CLOSED;
+            peer_send_stream_closed = true;
             return 0;
         }
 
@@ -325,7 +328,7 @@ int Socket::sendsome(
         /*
          * Jamas debería pasar.
          * */
-        stream_status |= STREAM_SEND_CLOSED;
+        peer_send_stream_closed = true;
         return 0;
     } else {
         return s;
@@ -346,7 +349,7 @@ int Socket::recvall(
         if (s <= 0) {
             /*
              * Si el socket fue cerrado (`s == 0`) o hubo un error
-             * `Socket::recvsome` ya debería haber seteado `stream_status`
+             * `Socket::recvsome` ya debería haber seteado `peer_recv_stream_closed`
              * y haber notificado el error.
              *
              * Nosotros podemos entonces meramente
@@ -409,7 +412,8 @@ int Socket::sendall(
 Socket::Socket(int skt) {
     this->skt = skt;
     this->closed = false;
-    this->stream_status = STREAM_BOTH_OPEN;
+    this->peer_recv_stream_closed = false;
+    this->peer_send_stream_closed = false;
 }
 
 Socket Socket::accept() {
@@ -445,34 +449,19 @@ void Socket::shutdown(int how) {
     if (::shutdown(this->skt, how) == -1) {
         throw LibError(errno, "socket shutdown failed");
     }
-
-    switch (how) {
-        case 0:
-            stream_status |= STREAM_RECV_CLOSED;
-            break;
-        case 1:
-            stream_status |= STREAM_SEND_CLOSED;
-            break;
-        case 2:
-            stream_status |= STREAM_BOTH_CLOSED;
-            break;
-        default:
-            throw std::runtime_error("Unknow shutdown value");
-    }
 }
 
-bool Socket::is_stream_send_closed() const {
-    return stream_status & STREAM_SEND_CLOSED;
+bool Socket::is_peer_stream_send_closed() const {
+    return peer_send_stream_closed;
 }
 
-bool Socket::is_stream_recv_closed() const {
-    return stream_status & STREAM_RECV_CLOSED;
+bool Socket::is_peer_stream_recv_closed() const {
+    return peer_recv_stream_closed;
 }
 
 int Socket::close() {
     chk_skt_or_fail();
     this->closed = true;
-    this->stream_status = STREAM_BOTH_CLOSED;
     return ::close(this->skt);
 }
 

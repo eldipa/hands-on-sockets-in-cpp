@@ -87,11 +87,11 @@ int main(int argc, char *argv[]) { try {
          * de `cliente_http.cpp`?
          * */
         int sz = peer.recvsome(buf, sizeof(buf));
-        if (peer.is_stream_recv_closed())
+        if (peer.is_peer_stream_recv_closed())
             break;
 
         peer.sendall(buf, sz);
-        if (peer.is_stream_send_closed())
+        if (peer.is_peer_stream_send_closed())
             break;
     }
 

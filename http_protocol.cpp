@@ -115,7 +115,7 @@ std::string HTTPProtocol::wait_response(bool include_headers) {
     while (not was_closed) {
         char buf[512] = {0};
         skt.recvsome(buf, sizeof(buf) - 1);
-        was_closed = skt.is_stream_recv_closed();
+        was_closed = skt.is_peer_stream_recv_closed();
         if (was_closed)
             break;
 
